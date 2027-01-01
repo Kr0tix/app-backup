@@ -1,0 +1,69 @@
+# Made-up app that plays the paid admin panel. Only the names of folder, containers, volumes and images are the usual ones,
+# so that the script finds it and the blocks of the operator's instruction can run here word for word (tests/blocks).
+services:
+  bot:
+    image: ${VENDOR:-lic.nexuslink.ru}/rwa/admin:${RWA_CHANNEL:-latest}
+    restart: unless-stopped
+    init: true
+    env_file: .env
+    volumes:
+      - ./logs:/app/logs
+      - geoip_data:/app/geoip
+    networks:
+      - remnawave-network
+    depends_on:
+      remnawave-admin-db:
+        condition: service_healthy
+  remnawave-admin-db:
+    container_name: remnawave-admin-db
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: "${POSTGRES_USER:?missing}"
+      POSTGRES_PASSWORD: "${POSTGRES_PASSWORD:?missing}"
+      POSTGRES_DB: ${POSTGRES_DB:-made_admin_base}
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+      - ./logs:/app/logs
+    networks:
+      - remnawave-network
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 2s
+      timeout: 5s
+      retries: 30
+  web-backend:
+    image: ${VENDOR:-lic.nexuslink.ru}/rwa/admin-web-backend:${RWA_CHANNEL:-latest}
+    container_name: remnawave-web-backend
+    restart: unless-stopped
+    init: true
+    env_file: .env
+    volumes:
+      - ./logs:/app/logs
+      - geoip_data:/app/geoip
+      - ./backups:/app/backups
+      - ./update:/app/update
+      - mail_certs:/app/certs
+    networks:
+      - remnawave-network
+  web-collector:
+    image: ${VENDOR:-lic.nexuslink.ru}/rwa/admin-web-backend:${RWA_CHANNEL:-latest}
+    container_name: remnawave-web-collector
+    profiles: [collector]
+    networks:
+      - remnawave-network
+  web-frontend:
+    image: ${VENDOR:-lic.nexuslink.ru}/rwa/admin-web-frontend:${RWA_CHANNEL:-latest}
+    container_name: remnawave-web-frontend
+    restart: unless-stopped
+    init: true
+    env_file: .env
+    networks:
+      - remnawave-network
+volumes:
+  postgres_data:
+  geoip_data:
+  mail_certs:
+networks:
+  remnawave-network:
+    external: true

@@ -1,0 +1,20 @@
+# Made-up web server: uses the network and the files of the demo app, like a proxy in front of a bot.
+services:
+  caddy:
+    # with a digest, like the web servers this script has to restore
+    image: caddy:2-alpine@sha256:003a97808e781aa9f7e75cc2f43d34d461099031faf5e20faefb9f61126836f0
+    container_name: demo_web
+    restart: unless-stopped
+    ports:
+      - "8443:443" # on some of GitHub's machines their own proxy has 443
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - data:/data
+      - /opt/demo-files/dist:/srv:ro
+    networks:
+      - demo_net
+networks:
+  demo_net:
+    external: true
+volumes:
+  data:

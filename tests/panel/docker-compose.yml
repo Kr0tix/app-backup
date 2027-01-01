@@ -1,0 +1,64 @@
+# Made-up app that plays the Remnawave panel. Only the names of folder, containers and network are the usual ones,
+# so that the blocks of the operator's instruction can run here word for word (tests/blocks).
+services:
+  remnawave-db:
+    image: postgres:18-alpine
+    container_name: remnawave-db
+    restart: always
+    env_file: .env
+    volumes:
+      - db-data:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 2s
+      timeout: 5s
+      retries: 30
+    networks:
+      remnawave-network:
+        ipv4_address: 172.18.0.10
+  remnawave:
+    image: 127.0.0.1:5000/panel:3
+    container_name: remnawave
+    restart: always
+    env_file: .env
+    command: ["panel", "3000"]
+    ports:
+      - "127.0.0.1:3000:3000"
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:3000/"]
+      interval: 2s
+      timeout: 5s
+      retries: 30
+    depends_on:
+      remnawave-db:
+        condition: service_healthy
+      remnawave-redis:
+        condition: service_healthy
+    networks:
+      remnawave-network:
+        ipv4_address: 172.18.0.11
+  remnawave-redis:
+    image: redis:7-alpine
+    container_name: remnawave-redis
+    restart: always
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 2s
+      timeout: 5s
+      retries: 30
+    networks:
+      remnawave-network:
+        ipv4_address: 172.18.0.12
+networks:
+  remnawave-network:
+    name: remnawave-network
+    driver: bridge
+    driver_opts:
+      com.docker.network.bridge.name: br-remnawave
+    ipam:
+      config:
+        - subnet: 172.18.0.0/16
+          gateway: 172.18.0.1
+volumes:
+  db-data:
+    name: remnawave-db-data

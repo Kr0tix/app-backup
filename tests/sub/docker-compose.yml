@@ -1,0 +1,22 @@
+# Made-up app that plays the subscription page: an app of its own inside the folder of the panel and in its network.
+services:
+  page:
+    image: 127.0.0.1:5000/page:latest
+    container_name: remnawave-subscription-page
+    restart: always
+    env_file: .env
+    command: ["page"]
+    extra_hosts:
+      - "panel.demo.test:host-gateway" # the tests run a separate HTTPS server there
+    healthcheck:
+      test: ["CMD", "test", "-e", "/dev/shm/connected"]
+      interval: 2s
+      timeout: 5s
+      retries: 3
+    networks:
+      remnawave-network:
+        ipv4_address: 172.18.0.20
+networks:
+  remnawave-network:
+    name: remnawave-network
+    external: true

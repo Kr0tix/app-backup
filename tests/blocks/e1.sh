@@ -1,0 +1,2 @@
+if [ -e /root/RENTED-SERVER ] && [ ! -e /opt/rw-backup-restore ]; then docker rm -f remnawave > /dev/null 2>&1
+  if L=$(docker ps -a --format '{{.Names}}') && ! grep -qx remnawave <<< "$L"; then echo "COPY REMOVED, now the block for the panel server"; else echo "NOT REMOVED: switch this server off in the hoster's panel and never start it again, then the block for the panel server"; fi; else echo "STOP: this is not the rented server"; fi

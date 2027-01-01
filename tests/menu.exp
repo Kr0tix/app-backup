@@ -1,0 +1,56 @@
+# Runs the script in a real terminal and answers like an operator.
+#   expect menu.exp <script> <wait for this text> <type this> ...
+# Special answers: CTRL-C, "CTRL-C after <command>" (runs the command first), HANGUP (the connection is lost), SECOND-START (starts the script once more, then leaves the menu),
+# "WAIT <seconds>" (waits, writes a line about it and presses only Enter), "TYPE <text> after <command>" (runs the command, then types the text),
+# "EOF <text>" (the text without Enter, then the end of input, like Ctrl-D).
+# After every result the script waits for Enter. This is pressed here by itself, unless the test waits for that line.
+set timeout 300
+match_max 100000
+set script [lindex $argv 0]
+spawn -noecho bash $script
+foreach {text answer} [lrange $argv 1 end] {
+  expect {
+    -ex $text {}
+    -ex "Press Enter to go back to the menu." { send "\r"; exp_continue }
+    -ex "Нажми Enter, чтобы вернуться в меню." { send "\r"; exp_continue }
+    timeout { puts "\nTEST: did not see: $text"; exit 97 }
+    eof { puts "\nTEST: the script ended before: $text"; exit 98 }
+  }
+  switch -glob -- $answer {
+    CTRL-C {
+      after 300 ;# measured: sent at once, 2 of 600 fall between the text and the start of "read" and wait for the next key; after 1 ms none
+      send "\003"
+    }
+    "CTRL-C after *" {
+      exec sh -c [string range $answer 13 end] >@ stdout 2>@1
+      send "\003"
+    }
+    "TYPE * after *" {
+      regexp {^TYPE (.*?) after (.*)$} $answer all typed command
+      exec sh -c $command >@ stdout 2>@1
+      send -- "$typed\r"
+    }
+    "EOF *" {
+      set typed [string range $answer 4 end]
+      if {$typed ne ""} { send -- "$typed\004" } ;# the first one only hands over the text
+      send "\004"
+    }
+    HANGUP { close; exit 0 }
+    "WAIT *" {
+      expect -timeout [string range $answer 5 end] "this text never comes" {}
+      send_user "\n(the wait is over)\n"
+      send "\r"
+    }
+    SECOND-START {
+      catch { exec bash $script } output
+      puts "\nSECOND START: $output"
+      send "0\r"
+    }
+    default { send -- "[string map [list "\n" "\r"] $answer]\r" }
+  }
+}
+expect {
+  eof {}
+  timeout { puts "\nTEST: the script did not end after the last answer"; exit 96 }
+}
+exit [lindex [wait] 3]

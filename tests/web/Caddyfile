@@ -1,0 +1,15 @@
+{
+	admin off
+	auto_https off
+}
+
+https://demo.test {
+	tls /data/test/cert.pem /data/test/key.pem
+	handle_path /app/* {
+		reverse_proxy demo_app:8080
+	}
+	handle {
+		root * /srv
+		file_server
+	}
+}

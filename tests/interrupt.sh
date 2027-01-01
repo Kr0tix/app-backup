@@ -3,20 +3,23 @@
 #   interrupt.sh <program> [<rounds>]
 # The real functions of the program with everything below a folder of its own, so the rounds run side by side and need no root. Made up: docker, whose
 # database never answers, rclone, age. Bash can lose the EXIT trap of a shell that is hit just when a command starts. That is why the pauses are short here.
-# Or it sends itself Ctrl-C for ever, if it is hit just when it begins to wait. The first three rounds play that: a Bash that keeps Ctrl-C blocked and never ends
+# Or it sends itself Ctrl-C for ever, if it is hit just when it begins to wait. The first three rounds play that: a Bash that keeps Ctrl-C blocked and never ends.
+# A real one does not show it at every look (measured: 65 to 75 of 100 see it). So in the second round every third look misses it, in the third the first 30
 set -euo pipefail
 PROGRAM=$1
 T=$(mktemp -d)
 export T
 trap 'rm -rf "$T"' EXIT
-mkdir "$T/bin"
+mkdir "$T/bin" "$T/miss"
 # shellcheck disable=SC2016 # for the made-up programs
 {
   printf '#!/bin/sh\ncase "$1 $2" in "container ls") [ ! -e "$ROOT/made" ] || echo "container demo_db demo" ;; "container rm") rm "$ROOT/made" ;; "compose create") touch "$ROOT/made" ;; exec*) exit 1 ;; esac\n' > "$T/bin/docker"
   printf '#!/bin/sh\n[ "$1" = copyto ] && cp "$ROOT/backup" "$3"\n' > "$T/bin/rclone"
   printf '#!/bin/sh\ncat > /dev/null\n[ -z "$STUCK" ] || [ ! -e "$ROOT/checked" ] || exec python3 "$T/stuck.py"\ntouch "$ROOT/checked"\ncat "$4"\n' > "$T/bin/age"
 }
-chmod 755 "$T/bin/"*
+# shellcheck disable=SC2016
+printf '#!/bin/sh\nfor last; do :; done\ncase "$*" in *SigBlk*) looks=$ROOT/looks-$(echo "$last" | tr -dc 0-9); echo >> "$looks"; n=$(wc -l < "$looks")\n  case $STUCK in third) [ $((n %% 3)) != 1 ] || exit 1 ;; first) [ "$n" -gt 30 ] || exit 1 ;; esac ;; esac\nexec /usr/bin/grep "$@"\n' > "$T/miss/grep"
+chmod 755 "$T/bin/"* "$T/miss/grep"
 {
   echo 'set -euo pipefail; shopt -s inherit_errexit nullglob; umask 077'
   # shellcheck disable=SC2016
@@ -63,7 +66,8 @@ def one(number):
     pid, screen = pty.fork()
     if pid == 0:
         signal.signal(signal.SIGINT, signal.SIG_DFL)  # also if the test runs in the background, where Bash ignores Ctrl-C
-        os.execvpe("bash", ["bash", T + "/main.sh"], dict(os.environ, ROOT=root, STUCK="yes" if stuck else "", TERM="dumb", PATH=T + "/bin:" + os.environ["PATH"]))
+        os.execvpe("bash", ["bash", T + "/main.sh"], dict(os.environ, ROOT=root, STUCK=("always", "third", "first")[number] if stuck else "", TERM="dumb",
+                                                                     PATH=(T + "/miss:" if stuck else "") + T + "/bin:" + os.environ["PATH"]))
     out, sent, presses, end = b"", None, 0, time.time() + 60
     while time.time() < end:
         if select.select([screen], [], [], 0.001)[0]:

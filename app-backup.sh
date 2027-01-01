@@ -106,10 +106,10 @@ clean_work() { # a run of the node logs cleans up only its own: a backup can be 
   if [ "$NODE" = hourly ]; then rm -f /var/lib/log-upload/upload.tmp; else rm -rf /var/backups/app-backup/work /var/backups/app-backup/*.part; fi
 }
 
-unstick() { # <process>: a fault of Bash ("wait_sigint_handler" in its jobs.c): Ctrl-C just when it begins to wait makes it send itself Ctrl-C for ever. Only such a Bash keeps Ctrl-C blocked
+unstick() { # <process>: a fault of Bash ("wait_sigint_handler" in its jobs.c): Ctrl-C just when it begins to wait makes it send itself Ctrl-C for ever. Only such a Bash keeps Ctrl-C blocked, two thirds of the time: one look is not enough
   local child
   for child in $(pgrep -P "$1"); do unstick "$child"; done
-  if [ "/proc/$1/exe" -ef "/proc/$BASHPID/exe" ] && grep -q '^SigBlk:.*[2367abef]$' "/proc/$1/status"; then kill -KILL "$1"; fi
+  if [ "/proc/$1/exe" -ef "/proc/$BASHPID/exe" ] && [ "$(for _ in {1..20}; do grep '^SigBlk:.*[2367abef]$' "/proc/$1/status"; done | wc -l)" -ge 5 ]; then kill -KILL "$1"; fi
 }
 
 attempt() { # <function> [app]: any failing command ends the function. Never call attempt after "if", "&&" or "||"
@@ -128,7 +128,8 @@ attempt() { # <function> [app]: any failing command ends the function. Never cal
       "$@"
     ) &
     trap : INT TERM HUP # it ends only "wait". Before the "&" it would keep Ctrl-C from the shell inside
-    while wait "$!"; kill -0 "$!"; do
+    wait "$!"
+    while kill -0 "$!"; do # only after Ctrl-C, and then until it has ended: a look can come at the wrong moment
       for _ in {1..30}; do sleep 0.1; kill -0 "$!" || break; done
       unstick "$!"
     done 2> /dev/null

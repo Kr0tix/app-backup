@@ -164,6 +164,7 @@ jobs:
           for note in note.0?; do
             text=$(cat "$note")
             text=${text//'%'/%25}
+            text=${text//$'\r'/} # apt writes some, and GitHub would end the note there
             echo "::notice title=Result ${note#note.}::${text//$'\n'/%0A}"
           done
           [ "$JOB" = success ]

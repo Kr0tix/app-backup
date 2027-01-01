@@ -14,7 +14,7 @@ case "$FAULT:$*" in
     "$real" "$@" | sed "s/^digest $FAULT_ID .*/digest $FAULT_ID []/"
     exit
     ;;
-  "look-all:image inspect "*) exit 1 ;;
+  "look-all:image inspect "*) echo "MARK-inspect" >&2; exit 1 ;;
   "tag-once:tag "*) if mkdir /root/fault/once 2> /dev/null; then exit 1; fi ;;
   "no-list:network ls --format {{.Name}}") exit 1 ;;
   "no-network:network inspect "*) if mkdir /root/fault/once 2> /dev/null; then exit 1; fi ;; # only the first look

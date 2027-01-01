@@ -1,0 +1,177 @@
+name: test
+
+on:
+  push:
+    branches: [dev] # not main: it only moves to a commit that has passed here
+  workflow_dispatch: # "Run workflow" button in the Actions tab
+
+permissions:
+  contents: read
+
+# A full run: 3 versions of Docker, and on each the groups of tests/run.sh side by side.
+# While repairing, a line in the commit message makes it a try, and the result says so: "try=own B0 T1" runs only these tests on this one version,
+# "try=all B0 T1" the same on all three, "one=own" runs all groups on this one version. "own" is the Docker of GitHub's machine: 28 with the older
+# image store. It is there at once, but a server of today has 29, so it is only for tries. "logs=all X1 X2" runs only these tests of the node logs, on both
+# versions of Ubuntu, "logs=22.04 X1 X2" on this one, "logs=all" all of them. Lines "try=" and "logs=" together start both.
+jobs:
+  test:
+    # Real backups and restores of made-up apps, see tests/run.sh
+    name: test (${{ matrix.docker }}, ${{ matrix.group }})
+    if: ${{ !contains(github.event.head_commit.message, 'logs=') || contains(github.event.head_commit.message, 'try=') || contains(github.event.head_commit.message, 'one=') }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        # Docker 29 of this year with the Compose of its time and the containerd image store. The last one is what a new server gets today
+        docker: ${{ fromJSON(contains(github.event.head_commit.message, '=own') && '["own"]' || contains(github.event.head_commit.message, '=29.3.1') && '["29.3.1"]' || contains(github.event.head_commit.message, '=29.5.2') && '["29.5.2"]' || contains(github.event.head_commit.message, '=29.10.1') && '["29.10.1"]' || '["29.3.1", "29.5.2", "29.10.1"]') }}
+        group: ${{ fromJSON(contains(github.event.head_commit.message, 'try=') && '["try"]' || '["a", "b", "c", "d", "e"]') }}
+    env:
+      DOCKER: ${{ matrix.docker }}
+      GROUP: ${{ matrix.group }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install expect, which types into the menu, and tmux, which is a terminal with colours
+        run: |
+          echo "BEGAN=$EPOCHSECONDS" >> "$GITHUB_ENV"
+          sudo apt-get update -q && sudo apt-get install -y -q expect tmux
+
+      - name: Install Docker ${{ matrix.docker }} like on a new server
+        if: matrix.docker != 'own'
+        run: |
+          cd "$RUNNER_TEMP"
+          for try in 1 2; do # now and then it fails; the reason goes into the result, also when the second try succeeds
+            if bash -x "$GITHUB_WORKSPACE/tests/install-docker.sh" "$DOCKER" > install.txt 2>&1; then exit 0; fi
+            {
+              echo "Docker $DOCKER could not be installed, try $try. The last lines:"
+              tail -n 15 install.txt
+              sudo journalctl -u docker -u containerd -n 15 --no-pager -o cat
+            } | tee -a install-failed.txt
+            sleep 30
+          done
+          exit 1
+
+      - name: Run the tests
+        env:
+          MESSAGE: ${{ github.event.head_commit.message }}
+        run: |
+          tests=$(sed -nE "s/^try=(all|$DOCKER) //p" <<< "$MESSAGE")
+          sudo -H env GITHUB_ACTIONS=true GROUP="$GROUP" TESTS="$tests" bash tests/run.sh
+
+      - name: Write the result
+        if: always()
+        run: |
+          mkdir -p "result/pages/$DOCKER"
+          cp "$RUNNER_TEMP/install-failed.txt" "result/$DOCKER.$GROUP.install.txt" || true
+          cp /tmp/app-backup-test/pages/* "result/pages/$DOCKER/" || true
+          {
+            cat /tmp/app-backup-test/summary.txt
+            cat /tmp/app-backup-test/details.txt || echo "No test has failed."
+            echo "minutes $(((EPOCHSECONDS - BEGAN) / 60 + 1))" # GitHub counts every started minute
+          } > "result/$DOCKER.$GROUP.txt"
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: machine-${{ matrix.docker }}-${{ matrix.group }}
+          path: result
+          retention-days: 1
+          overwrite: true
+
+  node:
+    # The logs of a made-up node, with the Ubuntu of the nodes and that of the other servers, see tests/node-logs.sh
+    name: node (${{ matrix.ubuntu }}, ${{ matrix.group }})
+    if: ${{ contains(github.event.head_commit.message, 'logs=') || !(contains(github.event.head_commit.message, 'try=') || contains(github.event.head_commit.message, 'one=')) }}
+    runs-on: ubuntu-${{ matrix.ubuntu }}
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        ubuntu: ${{ fromJSON(contains(github.event.head_commit.message, 'logs=22.04') && '["22.04"]' || contains(github.event.head_commit.message, 'logs=24.04') && '["24.04"]' || '["22.04", "24.04"]') }}
+        group: ${{ fromJSON((contains(github.event.head_commit.message, 'logs=all X') || contains(github.event.head_commit.message, '.04 X')) && '["try"]' || '["logs", "move", "back"]') }}
+    env:
+      UBUNTU: ${{ matrix.ubuntu }}
+      GROUP: ${{ matrix.group }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install expect, which types into the menu, tmux, which is a terminal with colours, and strace, which records every program started
+        run: |
+          echo "BEGAN=$EPOCHSECONDS" >> "$GITHUB_ENV"
+          sudo apt-get update -q && sudo apt-get install -y -q expect tmux strace
+
+      - name: Run the tests
+        env:
+          MESSAGE: ${{ github.event.head_commit.message }}
+        run: |
+          tests=$(sed -nE 's/^logs=(all|22\.04|24\.04) //p' <<< "$MESSAGE")
+          sudo -H env GITHUB_ACTIONS=true GROUP="$GROUP" TESTS="$tests" bash tests/node-logs.sh
+
+      - name: Write the result
+        if: always()
+        run: |
+          mkdir -p "result/pages/ubuntu-$UBUNTU"
+          cp /tmp/app-backup-test/pages/* "result/pages/ubuntu-$UBUNTU/" || true
+          {
+            cat /tmp/app-backup-test/summary.txt
+            cat /tmp/app-backup-test/details.txt || echo "No test has failed."
+            echo "minutes $(((EPOCHSECONDS - BEGAN) / 60 + 1))"
+          } > "result/ubuntu-$UBUNTU.$GROUP.txt"
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: machine-ubuntu-${{ matrix.ubuntu }}-${{ matrix.group }}
+          path: result
+          retention-days: 1
+          overwrite: true
+
+  report:
+    # Puts the results of all machines together. It is red if anything has failed or is missing. Nothing here may write to the repository.
+    needs: [test, node]
+    if: always()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: machine-*
+          path: results
+          merge-multiple: true
+
+      - name: Show the result
+        env:
+          JOB: ${{ (contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled')) && 'failure' || 'success' }}
+          MESSAGE: ${{ github.event.head_commit.message }}
+        run: |
+          mkdir -p results result
+          report=$(bash tests/report.sh results "$MESSAGE") || JOB="failure, not everything has run"
+          if [ -d results/pages ]; then mv results/pages result/; fi
+          printf 'commit: %s\nbranch: %s\nrun: %s, attempt %s\njob: %s\n\n%s\n' \
+            "$GITHUB_SHA" "$GITHUB_REF_NAME" "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" "$JOB" "$report" > result/result.txt
+          { echo '```text'; cat result/result.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+          # GitHub shows logs and summaries only after a login, but notes to everybody: 10 from a step, 4096 characters each
+          split -C 3900 -d result/result.txt note.
+          for note in note.0?; do
+            text=$(cat "$note")
+            text=${text//'%'/%25}
+            echo "::notice title=Result ${note#note.}::${text//$'\n'/%0A}"
+          done
+          [ "$JOB" = success ]
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: result
+          path: result
+          retention-days: 14
+          overwrite: true

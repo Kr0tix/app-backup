@@ -21,11 +21,16 @@ class Panel(http.server.BaseHTTPRequestHandler):
                 body = os.environ.get("VERSION") or open("/version").read().strip()
             else:
                 body, code = "wrong token", 401
-        elif self.path.startswith("/raw?"):  # plays the page "Raw" of GitHub
-            body = open(os.environ["RAW"], encoding="utf-8").read()
+        elif self.path.startswith(("/raw?", "/SlopMole/")):  # plays the page "Raw" of GitHub, by an address with a token and by the public one
+            if os.path.exists(os.environ["RAW"]):
+                body = open(os.environ["RAW"], encoding="utf-8").read()
+            else:
+                body, code = "404: Not Found", 404
+        body = body.encode()
         self.send_response(code)
+        self.send_header("Content-Length", str(len(body)))  # without it the curl of Ubuntu 22.04 takes the end for a broken connection
         self.end_headers()
-        self.wfile.write(body.encode())
+        self.wfile.write(body)
 
     def log_message(self, *args):  # the path and the answer, never the token
         print(self.path.split("?")[0], args[2] if len(args) > 2 else "")
